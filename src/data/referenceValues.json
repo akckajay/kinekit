@@ -1,0 +1,270 @@
+[
+  {
+    "id": "gon-shoulder-flexion",
+    "instrumentId": "goniometer",
+    "label": "Shoulder Flexion",
+    "normalRange": "0–180",
+    "unit": "deg",
+    "population": "Healthy adult",
+    "source": "AAOS / Norkin & White",
+    "status": "unverified",
+    "notes": "Measured from neutral (arm at side = 0°)."
+  },
+  {
+    "id": "gon-shoulder-extension",
+    "instrumentId": "goniometer",
+    "label": "Shoulder Extension",
+    "normalRange": "0–60",
+    "unit": "deg",
+    "population": "Healthy adult",
+    "source": "AAOS / Norkin & White",
+    "status": "unverified"
+  },
+  {
+    "id": "gon-shoulder-abduction",
+    "instrumentId": "goniometer",
+    "label": "Shoulder Abduction",
+    "normalRange": "0–180",
+    "unit": "deg",
+    "population": "Healthy adult",
+    "source": "AAOS / Norkin & White",
+    "status": "unverified"
+  },
+  {
+    "id": "gon-elbow-flexion",
+    "instrumentId": "goniometer",
+    "label": "Elbow Flexion",
+    "normalRange": "0–150",
+    "unit": "deg",
+    "population": "Healthy adult",
+    "source": "AAOS / Norkin & White",
+    "status": "unverified",
+    "notes": "Straight elbow = 0° flexion."
+  },
+  {
+    "id": "gon-hip-flexion",
+    "instrumentId": "goniometer",
+    "label": "Hip Flexion (knee flexed)",
+    "normalRange": "0–120",
+    "unit": "deg",
+    "population": "Healthy adult",
+    "source": "AAOS / Norkin & White",
+    "status": "unverified"
+  },
+  {
+    "id": "gon-hip-extension",
+    "instrumentId": "goniometer",
+    "label": "Hip Extension",
+    "normalRange": "0–30",
+    "unit": "deg",
+    "population": "Healthy adult",
+    "source": "AAOS / Norkin & White",
+    "status": "unverified"
+  },
+  {
+    "id": "gon-hip-abduction",
+    "instrumentId": "goniometer",
+    "label": "Hip Abduction",
+    "normalRange": "0–45",
+    "unit": "deg",
+    "population": "Healthy adult",
+    "source": "AAOS / Norkin & White",
+    "status": "unverified"
+  },
+  {
+    "id": "gon-knee-flexion",
+    "instrumentId": "goniometer",
+    "label": "Knee Flexion",
+    "normalRange": "0–135",
+    "unit": "deg",
+    "population": "Healthy adult",
+    "source": "AAOS / Norkin & White",
+    "status": "unverified",
+    "notes": "Straight knee = 0° flexion."
+  },
+  {
+    "id": "gon-ankle-dorsiflexion",
+    "instrumentId": "goniometer",
+    "label": "Ankle Dorsiflexion",
+    "normalRange": "0–20",
+    "unit": "deg",
+    "population": "Healthy adult",
+    "source": "AAOS / Norkin & White",
+    "status": "unverified",
+    "notes": "90° foot-to-shin = 0° neutral."
+  },
+  {
+    "id": "gon-ankle-plantarflexion",
+    "instrumentId": "goniometer",
+    "label": "Ankle Plantarflexion",
+    "normalRange": "0–50",
+    "unit": "deg",
+    "population": "Healthy adult",
+    "source": "AAOS / Norkin & White",
+    "status": "unverified"
+  },
+  {
+    "id": "inc-cervical-flex-ext",
+    "instrumentId": "inclinometer",
+    "label": "Cervical Flexion / Extension (Inclinometer)",
+    "normalRange": "45–60 / 55–75",
+    "unit": "deg",
+    "population": "Healthy adult",
+    "source": "AMA Guides / Norkin & White",
+    "status": "unverified",
+    "notes": "Use Set Zero in neutral before movement."
+  },
+  {
+    "id": "inc-lumbar-flexion",
+    "instrumentId": "inclinometer",
+    "label": "Lumbar Flexion (Difference)",
+    "normalRange": "40–60",
+    "unit": "deg",
+    "population": "Healthy adult",
+    "source": "AMA Guides",
+    "status": "unverified"
+  },
+  {
+    "id": "posture-level-symmetry",
+    "instrumentId": "posture",
+    "label": "Shoulder / Pelvic Level Tilt",
+    "normalRange": "0–2",
+    "unit": "deg",
+    "population": "Typical upright posture",
+    "source": "Kendall et al. (Posture & Pain)",
+    "status": "unverified",
+    "notes": "Small asymmetries (<2–3°) are common in asymptomatic adults."
+  },
+  {
+    "id": "posture-cva",
+    "instrumentId": "posture",
+    "label": "Craniovertebral Angle (Side View)",
+    "normalRange": "48–55",
+    "unit": "deg",
+    "population": "Healthy adult",
+    "source": "Yip et al. / Physiopedia",
+    "status": "unverified",
+    "notes": "Lower angles suggest forward head posture."
+  },
+  {
+    "id": "sts-30s-reps",
+    "instrumentId": "sit-to-stand",
+    "label": "30-Second Chair Stand",
+    "normalRange": "12–19 (60–69 yrs); 15+ (young adult)",
+    "unit": "reps",
+    "population": "Community-dwelling adults",
+    "source": "Rikli & Jones (Senior Fitness Test)",
+    "status": "unverified"
+  },
+  {
+    "id": "sts-5rep-time",
+    "instrumentId": "sit-to-stand",
+    "label": "5-Times Sit-to-Stand",
+    "normalRange": "< 11.4 (60–69 yrs); < 10 (young adult)",
+    "unit": "s",
+    "population": "Healthy adults",
+    "source": "Bohannon (2006) meta-analysis",
+    "status": "unverified"
+  },
+  {
+    "id": "react-visual-simple",
+    "instrumentId": "reaction",
+    "label": "Simple Visual Reaction Time",
+    "normalRange": "200–270",
+    "unit": "ms",
+    "population": "Healthy young adult",
+    "source": "Jain et al. / Human Benchmark norms",
+    "status": "unverified",
+    "notes": "Touchscreen latency adds ~30–60 ms compared to lab hardware."
+  },
+  {
+    "id": "react-audio-simple",
+    "instrumentId": "reaction",
+    "label": "Simple Auditory Reaction Time",
+    "normalRange": "150–210",
+    "unit": "ms",
+    "population": "Healthy young adult",
+    "source": "Shelton & Kumar",
+    "status": "unverified"
+  },
+  {
+    "id": "metro-gait-cadence",
+    "instrumentId": "metronome",
+    "label": "Adult Walking Cadence",
+    "normalRange": "100–120",
+    "unit": "bpm",
+    "population": "Healthy adult",
+    "source": "Perry & Burnfield (Gait Analysis)",
+    "status": "unverified"
+  },
+  {
+    "id": "breath-resting-rr",
+    "instrumentId": "breath-counter",
+    "label": "Resting Respiratory Rate",
+    "normalRange": "12–20",
+    "unit": "breaths/min",
+    "population": "Healthy adult at rest",
+    "source": "WHO / Clinical Examination Guidelines",
+    "status": "unverified"
+  },
+  {
+    "id": "bal-sls-open",
+    "instrumentId": "balance",
+    "label": "Single-Leg Stance (Eyes Open)",
+    "normalRange": "30–45+ (20–49 yrs); 20–32 (60–69 yrs)",
+    "unit": "s",
+    "population": "Healthy adults",
+    "source": "Springer et al. (2007)",
+    "status": "unverified"
+  },
+  {
+    "id": "bal-sls-closed",
+    "instrumentId": "balance",
+    "label": "Single-Leg Stance (Eyes Closed)",
+    "normalRange": "15–30 (20–49 yrs); 3–10 (60–69 yrs)",
+    "unit": "s",
+    "population": "Healthy adults",
+    "source": "Springer et al. (2007)",
+    "status": "unverified"
+  },
+  {
+    "id": "walk-6mwt-distance",
+    "instrumentId": "walk-test",
+    "label": "6-Minute Walk Test (6MWT)",
+    "normalRange": "400–700",
+    "unit": "m",
+    "population": "Healthy adults (20–80 yrs)",
+    "source": "Enright & Sherrill / ATS Guidelines",
+    "status": "unverified"
+  },
+  {
+    "id": "walk-10mwt-speed",
+    "instrumentId": "walk-test",
+    "label": "10-Metre Walk Test (Comfortable Speed)",
+    "normalRange": "1.2–1.4",
+    "unit": "m/s",
+    "population": "Healthy adults",
+    "source": "Bohannon (1997)",
+    "status": "unverified"
+  },
+  {
+    "id": "gait-cadence",
+    "instrumentId": "gait",
+    "label": "Gait Cadence",
+    "normalRange": "100–120",
+    "unit": "steps/min",
+    "population": "Healthy adult",
+    "source": "Perry & Burnfield",
+    "status": "unverified"
+  },
+  {
+    "id": "gait-step-stride-time",
+    "instrumentId": "gait",
+    "label": "Step Time / Stride Time",
+    "normalRange": "0.50–0.60 / 1.00–1.20",
+    "unit": "s",
+    "population": "Healthy adult",
+    "source": "Perry & Burnfield",
+    "status": "unverified"
+  }
+]
