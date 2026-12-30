@@ -28,7 +28,7 @@ export const INSTRUMENTS: InstrumentRegistryEntry[] = [
       'Clothing, poor lighting, or occluded joints reduce pose accuracy.',
       'Low-confidence landmarks pause the live reading rather than guessing.',
     ],
-    ready: false,
+    ready: true,
     Component: GoniometerInstrument,
   },
   {
@@ -43,7 +43,7 @@ export const INSTRUMENTS: InstrumentRegistryEntry[] = [
       'Requires HTTPS and motion permission on iOS Safari.',
       'Hold phone steady against the segment; magnetic interference does not affect gravity-based tilt.',
     ],
-    ready: false,
+    ready: true,
     Component: InclinometerInstrument,
   },
   {
@@ -57,7 +57,7 @@ export const INSTRUMENTS: InstrumentRegistryEntry[] = [
       'Camera tilt or perspective distortion affects apparent vertical alignment.',
       '2D photo analysis cannot measure transverse plane rotation.',
     ],
-    ready: false,
+    ready: true,
     Component: PostureInstrument,
   },
   {
@@ -73,7 +73,7 @@ export const INSTRUMENTS: InstrumentRegistryEntry[] = [
       'Use manual +1 / -1 buttons if camera misses or double-counts a rep.',
       'Have someone stand by to prevent falls.',
     ],
-    ready: false,
+    ready: true,
     Component: SitToStandInstrument,
   },
   {
@@ -87,7 +87,7 @@ export const INSTRUMENTS: InstrumentRegistryEntry[] = [
       'Touchscreen and browser event loops add ~30–60 ms compared to lab hardware.',
       'Use the same device when comparing across sessions.',
     ],
-    ready: false,
+    ready: true,
     Component: ReactionInstrument,
   },
   {
@@ -101,7 +101,7 @@ export const INSTRUMENTS: InstrumentRegistryEntry[] = [
       'Silent mode switch on iPhone may mute Web Audio output.',
       'Bluetooth speakers introduce audio latency.',
     ],
-    ready: false,
+    ready: true,
     Component: MetronomeInstrument,
   },
   {
@@ -114,7 +114,7 @@ export const INSTRUMENTS: InstrumentRegistryEntry[] = [
       '30-second count multiplies by 2; 60-second count is more reliable for irregular breathing.',
       'Manual tap timing depends on observer attention.',
     ],
-    ready: false,
+    ready: true,
     Component: BreathCounterInstrument,
   },
   {
@@ -130,7 +130,7 @@ export const INSTRUMENTS: InstrumentRegistryEntry[] = [
       'Not comparable to force-plate center-of-pressure measurements.',
       'Have someone stand by, especially with eyes closed.',
     ],
-    ready: false,
+    ready: true,
     Component: BalanceInstrument,
   },
   {
@@ -144,7 +144,7 @@ export const INSTRUMENTS: InstrumentRegistryEntry[] = [
       'Distance accuracy depends on accurate course measurement and timely lap taps.',
       'Clear hallway and have someone stand by.',
     ],
-    ready: false,
+    ready: true,
     Component: WalkTestInstrument,
   },
   {
@@ -158,7 +158,7 @@ export const INSTRUMENTS: InstrumentRegistryEntry[] = [
       '2D side-view video only; camera panning or oblique angles distort joint angles.',
       'Frame stepping resolution depends on video frame rate (typically 30 fps).',
     ],
-    ready: false,
+    ready: true,
     Component: GaitInstrument,
   },
 ];
