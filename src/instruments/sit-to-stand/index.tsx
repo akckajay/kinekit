@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Camera,
+  FlipHorizontal,
   Minus,
   Pause,
   Play,
@@ -9,7 +10,11 @@ import {
   RotateCcw,
   Save,
 } from 'lucide-react';
-import { requestCameraStream, stopCameraStream } from '../../shared/camera';
+import {
+  requestCameraStream,
+  stopCameraStream,
+  type CameraFacing,
+} from '../../shared/camera';
 import {
   extractFirstPose,
   getVideoPoseLandmarker,
@@ -32,13 +37,16 @@ export default function SitToStandInstrument({ onSaved }: Props) {
   const [elapsedSec, setElapsedSec] = useState(0);
   const [reps, setReps] = useState(0);
   const [phase, setPhase] = useState<SitToStandPhase>('unknown');
+  const [kneeDegLive, setKneeDegLive] = useState<number | null>(null);
 
   const [stream, setStream] = useState<MediaStream | null>(null);
+  const [facing, setFacing] = useState<CameraFacing>('environment');
   const [camError, setCamError] = useState<string | null>(null);
   const [lowConfidence, setLowConfidence] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const overlayRef = useRef<HTMLCanvasElement | null>(null);
   const rafRef = useRef<number | null>(null);
   const phaseRef = useRef<SitToStandPhase>('unknown');
   const lastTimeRef = useRef<number>(-1);
@@ -79,7 +87,7 @@ export default function SitToStandInstrument({ onSaved }: Props) {
     }
   }, [mode, running, reps]);
 
-  // Camera pose detection loop
+  // Camera pose detection loop with skeleton overlay
   useEffect(() => {
     if (!stream) return;
     let cancelled = false;
@@ -92,28 +100,67 @@ export default function SitToStandInstrument({ onSaved }: Props) {
         const tick = () => {
           if (cancelled) return;
           const video = videoRef.current;
-          if (video && video.readyState >= 2 && video.currentTime !== lastTimeRef.current) {
-            lastTimeRef.current = video.currentTime;
-            const res = landmarker.detectForVideo(video, performance.now());
-            const pose = extractFirstPose(res);
-            // Try left side [23, 25, 27] or right side [24, 26, 28]
-            const leftOk = pose && isPoseConfident(pose, [23, 25, 27]);
-            const rightOk = pose && isPoseConfident(pose, [24, 26, 28]);
-            const idx = leftOk ? [23, 25, 27] : rightOk ? [24, 26, 28] : null;
+          const canvas = overlayRef.current;
+          if (video && canvas && video.readyState >= 2) {
+            if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
+              canvas.width = video.videoWidth || 640;
+              canvas.height = video.videoHeight || 480;
+            }
+            const ctx = canvas.getContext('2d');
+            if (video.currentTime !== lastTimeRef.current) {
+              lastTimeRef.current = video.currentTime;
+              const res = landmarker.detectForVideo(video, performance.now());
+              const pose = extractFirstPose(res);
+              if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-            if (pose && idx) {
-              setLowConfidence(false);
-              const kneeDeg = angleBetweenPoints(pose[idx[0]], pose[idx[1]], pose[idx[2]]);
-              const step = stepSitToStandRep(phaseRef.current, kneeDeg);
-              if (step.nextPhase !== phaseRef.current) {
-                phaseRef.current = step.nextPhase;
-                setPhase(step.nextPhase);
+              const leftOk = pose && isPoseConfident(pose, [23, 25, 27]);
+              const rightOk = pose && isPoseConfident(pose, [24, 26, 28]);
+              const idx = leftOk ? [23, 25, 27] : rightOk ? [24, 26, 28] : null;
+
+              if (pose && idx) {
+                setLowConfidence(false);
+                const pHip = { x: pose[idx[0]].x * canvas.width, y: pose[idx[0]].y * canvas.height };
+                const pKnee = { x: pose[idx[1]].x * canvas.width, y: pose[idx[1]].y * canvas.height };
+                const pAnkle = { x: pose[idx[2]].x * canvas.width, y: pose[idx[2]].y * canvas.height };
+
+                const kneeDeg = angleBetweenPoints(pHip, pKnee, pAnkle);
+                setKneeDegLive(Math.round(kneeDeg));
+                const step = stepSitToStandRep(phaseRef.current, kneeDeg);
+                if (step.nextPhase !== phaseRef.current) {
+                  phaseRef.current = step.nextPhase;
+                  setPhase(step.nextPhase);
+                }
+                if (running && step.repIncrement > 0) {
+                  setReps((r) => r + step.repIncrement);
+                }
+
+                if (ctx) {
+                  const color =
+                    step.nextPhase === 'standing'
+                      ? '#34d399'
+                      : step.nextPhase === 'seated'
+                        ? '#fbbf24'
+                        : '#38bdf8';
+                  ctx.strokeStyle = color;
+                  ctx.lineWidth = Math.max(4, canvas.width * 0.008);
+                  ctx.lineCap = 'round';
+                  ctx.beginPath();
+                  ctx.moveTo(pHip.x, pHip.y);
+                  ctx.lineTo(pKnee.x, pKnee.y);
+                  ctx.lineTo(pAnkle.x, pAnkle.y);
+                  ctx.stroke();
+
+                  for (const pt of [pHip, pKnee, pAnkle]) {
+                    ctx.fillStyle = color;
+                    ctx.beginPath();
+                    ctx.arc(pt.x, pt.y, 7, 0, Math.PI * 2);
+                    ctx.fill();
+                  }
+                }
+              } else {
+                setLowConfidence(true);
+                setKneeDegLive(null);
               }
-              if (running && step.repIncrement > 0) {
-                setReps((r) => r + step.repIncrement);
-              }
-            } else {
-              setLowConfidence(true);
             }
           }
           rafRef.current = requestAnimationFrame(tick);
@@ -133,9 +180,10 @@ export default function SitToStandInstrument({ onSaved }: Props) {
     };
   }, [stream, running]);
 
-  const startCamera = async () => {
+  const startCamera = async (targetFacing = facing) => {
     setCamError(null);
-    const res = await requestCameraStream('environment');
+    stopCameraStream(stream);
+    const res = await requestCameraStream(targetFacing);
     if (res.error || !res.stream) {
       setCamError(res.error ?? 'Camera unavailable.');
       return;
@@ -144,6 +192,14 @@ export default function SitToStandInstrument({ onSaved }: Props) {
     if (videoRef.current) {
       videoRef.current.srcObject = res.stream;
       await videoRef.current.play().catch(() => undefined);
+    }
+  };
+
+  const flipCamera = async () => {
+    const next: CameraFacing = facing === 'environment' ? 'user' : 'environment';
+    setFacing(next);
+    if (stream) {
+      await startCamera(next);
     }
   };
 
@@ -215,15 +271,19 @@ export default function SitToStandInstrument({ onSaved }: Props) {
       )}
 
       {stream && (
-        <div className="viewport-box" style={{ maxHeight: '34vh' }}>
+        <div className="viewport-box" style={{ maxHeight: '38vh' }}>
           <video ref={videoRef} playsInline muted className="cam-video" />
+          <canvas ref={overlayRef} className="cam-overlay" />
         </div>
       )}
 
       <div className="readout-card">
         <div className="readout-sub-row">
           <span>{mode === '30s' ? 'Time Left' : 'Elapsed'}</span>
-          <span>Phase: {phase}</span>
+          <span>
+            Phase: {phase}
+            {kneeDegLive !== null ? ` (${kneeDegLive}°)` : ''}
+          </span>
         </div>
         <div className="readout-main">
           {reps} reps <span style={{ fontSize: '1.3rem', color: 'var(--text-muted)' }}>/ {displayTime}s</span>
@@ -260,7 +320,7 @@ export default function SitToStandInstrument({ onSaved }: Props) {
 
       <div className="action-grid-2">
         {!stream ? (
-          <button type="button" className="btn-ghost-lg" onClick={startCamera}>
+          <button type="button" className="btn-ghost-lg" onClick={() => startCamera()}>
             <Camera size={18} /> Enable Camera Count
           </button>
         ) : (
@@ -270,20 +330,25 @@ export default function SitToStandInstrument({ onSaved }: Props) {
             onClick={() => {
               stopCameraStream(stream);
               setStream(null);
+              setKneeDegLive(null);
             }}
           >
             <Pause size={18} /> Stop Camera
           </button>
         )}
-        <button
-          type="button"
-          className="btn-primary-lg"
-          disabled={reps === 0 && elapsedSec === 0}
-          onClick={handleSave}
-        >
-          <Save size={18} /> {savedMsg ?? 'Save'}
+        <button type="button" className="btn-ghost-lg" onClick={flipCamera}>
+          <FlipHorizontal size={18} /> Flip Camera
         </button>
       </div>
+
+      <button
+        type="button"
+        className="btn-primary-lg"
+        disabled={reps === 0 && elapsedSec === 0}
+        onClick={handleSave}
+      >
+        <Save size={18} /> {savedMsg ?? 'Save'}
+      </button>
     </div>
   );
 }

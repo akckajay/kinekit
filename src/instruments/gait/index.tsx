@@ -38,6 +38,7 @@ const FRAME_STEP_SEC = 1 / 30;
 
 export default function GaitInstrument({ onSaved }: Props) {
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  const [videoAspect, setVideoAspect] = useState<number>(16 / 9);
   const [duration, setDuration] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -50,6 +51,14 @@ export default function GaitInstrument({ onSaved }: Props) {
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const overlayRef = useRef<HTMLCanvasElement | null>(null);
+
+  const clearOverlay = () => {
+    const c = overlayRef.current;
+    if (!c) return;
+    const ctx = c.getContext('2d');
+    ctx?.clearRect(0, 0, c.width, c.height);
+  };
 
   const handleVideoUpload = (file: File | undefined) => {
     if (!file) return;
@@ -60,6 +69,7 @@ export default function GaitInstrument({ onSaved }: Props) {
     setPoseWarn(null);
     setCurrentTime(0);
     setPlaying(false);
+    clearOverlay();
   };
 
   const seekTo = (t: number) => {
@@ -70,6 +80,7 @@ export default function GaitInstrument({ onSaved }: Props) {
     setPlaying(false);
     v.currentTime = clamped;
     setCurrentTime(clamped);
+    clearOverlay();
   };
 
   const stepFrames = (frames: number) => {
@@ -80,6 +91,7 @@ export default function GaitInstrument({ onSaved }: Props) {
     const v = videoRef.current;
     if (!v) return;
     if (v.paused) {
+      clearOverlay();
       await v.play().catch(() => undefined);
       setPlaying(true);
     } else {
@@ -101,6 +113,7 @@ export default function GaitInstrument({ onSaved }: Props) {
 
   const analyzeCurrentFrame = async () => {
     const v = videoRef.current;
+    const overlay = overlayRef.current;
     if (!v || v.readyState < 2) return;
     v.pause();
     setPlaying(false);
@@ -108,16 +121,20 @@ export default function GaitInstrument({ onSaved }: Props) {
     setPoseWarn(null);
 
     try {
+      const w = v.videoWidth || 640;
+      const h = v.videoHeight || 480;
       const off = document.createElement('canvas');
-      off.width = v.videoWidth || 640;
-      off.height = v.videoHeight || 480;
-      const ctx = off.getContext('2d');
-      if (!ctx) return;
-      ctx.drawImage(v, 0, 0, off.width, off.height);
+      off.width = w;
+      off.height = h;
+      const offCtx = off.getContext('2d');
+      if (!offCtx) return;
+      offCtx.drawImage(v, 0, 0, w, h);
 
       const lm = await getImagePoseLandmarker();
       const res = lm.detect(off);
       const pose = extractFirstPose(res);
+      clearOverlay();
+
       if (!pose) {
         setPoseWarn('No person detected in this frame.');
         setFrameAngles(null);
@@ -136,7 +153,7 @@ export default function GaitInstrument({ onSaved }: Props) {
         setPoseWarn('Low landmark confidence on this frame — step to a clearer frame.');
       }
 
-      setFrameAngles({
+      const angles: FrameAngles = {
         hipFlexion: hipOk
           ? computeClinicalRom(
               'hip_flexion',
@@ -155,7 +172,38 @@ export default function GaitInstrument({ onSaved }: Props) {
               angleBetweenPoints(pose[ankleIdx[0]], pose[ankleIdx[1]], pose[ankleIdx[2]])
             )
           : null,
-      });
+      };
+      setFrameAngles(angles);
+
+      if (overlay) {
+        overlay.width = w;
+        overlay.height = h;
+        const ctx = overlay.getContext('2d');
+        if (ctx) {
+          const chain = side === 'left' ? [11, 23, 25, 27, 31] : [12, 24, 26, 28, 32];
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = Math.max(4, w * 0.006);
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.beginPath();
+          chain.forEach((idx, i) => {
+            const px = pose[idx].x * w;
+            const py = pose[idx].y * h;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          });
+          ctx.stroke();
+
+          chain.forEach((idx) => {
+            const px = pose[idx].x * w;
+            const py = pose[idx].y * h;
+            ctx.fillStyle = '#22d3ee';
+            ctx.beginPath();
+            ctx.arc(px, py, Math.max(6, w * 0.01), 0, Math.PI * 2);
+            ctx.fill();
+          });
+        }
+      }
     } catch {
       setPoseWarn('Could not load MediaPipe Pose model.');
     } finally {
@@ -212,18 +260,28 @@ export default function GaitInstrument({ onSaved }: Props) {
 
       {videoUrl ? (
         <>
-          <div className="viewport-box" style={{ maxHeight: '42vh' }}>
+          <div
+            className="viewport-box"
+            style={{ aspectRatio: String(videoAspect), maxHeight: '48vh' }}
+          >
             <video
               ref={videoRef}
               src={videoUrl}
               playsInline
               muted
               className="cam-video"
-              style={{ objectFit: 'contain' }}
-              onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
+              style={{ objectFit: 'fill' }}
+              onLoadedMetadata={(e) => {
+                const v = e.currentTarget;
+                setDuration(v.duration || 0);
+                if (v.videoWidth && v.videoHeight) {
+                  setVideoAspect(v.videoWidth / v.videoHeight);
+                }
+              }}
               onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
               onEnded={() => setPlaying(false)}
             />
+            <canvas ref={overlayRef} className="cam-overlay" style={{ pointerEvents: 'none' }} />
           </div>
 
           <div className="control-card">
@@ -333,17 +391,26 @@ export default function GaitInstrument({ onSaved }: Props) {
         {heelStrikes.length > 0 && (
           <div className="action-row-compact">
             {heelStrikes.map((hs) => (
-              <button
-                key={hs.id}
-                type="button"
-                className="btn-ghost-sm"
-                onClick={() =>
-                  setHeelStrikes((prev) => prev.filter((item) => item.id !== hs.id))
-                }
-                title="Remove heel strike"
-              >
-                {hs.side === 'left' ? 'L' : 'R'} {hs.timeSec.toFixed(2)}s <Trash2 size={12} />
-              </button>
+              <div key={hs.id} style={{ display: 'inline-flex', gap: '0.2rem' }}>
+                <button
+                  type="button"
+                  className="btn-ghost-sm"
+                  onClick={() => seekTo(hs.timeSec)}
+                  title="Jump to frame"
+                >
+                  {hs.side === 'left' ? 'L' : 'R'} {hs.timeSec.toFixed(2)}s
+                </button>
+                <button
+                  type="button"
+                  className="btn-icon-sm"
+                  onClick={() =>
+                    setHeelStrikes((prev) => prev.filter((item) => item.id !== hs.id))
+                  }
+                  aria-label="Remove heel strike"
+                >
+                  <Trash2 size={12} />
+                </button>
+              </div>
             ))}
           </div>
         )}

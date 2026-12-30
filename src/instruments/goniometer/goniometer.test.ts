@@ -3,6 +3,7 @@ import {
   angleBetweenPoints,
   computeClinicalRom,
   computeQuizError,
+  smoothAngleEma,
 } from './math';
 
 describe('goniometer math', () => {
@@ -49,5 +50,10 @@ describe('goniometer math', () => {
   it('computes quiz error', () => {
     expect(computeQuizError(115, 120)).toBe(-5);
     expect(computeQuizError(128, 120)).toBe(8);
+  });
+
+  it('smooths angle with exponential moving average', () => {
+    expect(smoothAngleEma(null, 90)).toBe(90);
+    expect(smoothAngleEma(90, 100, 0.5)).toBe(95);
   });
 });

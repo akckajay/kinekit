@@ -20,6 +20,7 @@ import {
   getImagePoseLandmarker,
   getVideoPoseLandmarker,
   isPoseConfident,
+  minLandmarkVisibility,
 } from '../../shared/pose';
 import { saveRecord } from '../../shared/storage';
 import {
@@ -27,6 +28,7 @@ import {
   angleBetweenPoints,
   computeClinicalRom,
   computeQuizError,
+  smoothAngleEma,
   type BodySide,
   type GoniometerMovementId,
   type Point2D,
@@ -38,15 +40,72 @@ interface Props {
   onSaved?: () => void;
 }
 
+function drawGoniometerOverlay(
+  ctx: CanvasRenderingContext2D,
+  pA: Point2D,
+  pV: Point2D,
+  pC: Point2D,
+  romDeg: number | null,
+  scale = 1
+) {
+  // Angle arc at vertex
+  const a1 = Math.atan2(pA.y - pV.y, pA.x - pV.x);
+  const a2 = Math.atan2(pC.y - pV.y, pC.x - pV.x);
+  let diff = a2 - a1;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  const arcRadius = Math.max(24, 34 * scale);
+
+  ctx.save();
+  ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
+  ctx.beginPath();
+  ctx.moveTo(pV.x, pV.y);
+  ctx.arc(pV.x, pV.y, arcRadius, a1, a1 + diff, diff < 0);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = Math.max(3, 4 * scale);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(pA.x, pA.y);
+  ctx.lineTo(pV.x, pV.y);
+  ctx.lineTo(pC.x, pC.y);
+  ctx.stroke();
+
+  if (romDeg !== null) {
+    const label = `${romDeg.toFixed(1)}°`;
+    const fontSize = Math.max(14, Math.round(16 * scale));
+    ctx.font = `700 ${fontSize}px ui-monospace, monospace`;
+    const padX = 8 * scale;
+    const w = ctx.measureText(label).width + padX * 2;
+    const h = fontSize + 10 * scale;
+    const bx = Math.max(8, Math.min(ctx.canvas.width - w - 8, pV.x + 14 * scale));
+    const by = Math.max(8, Math.min(ctx.canvas.height - h - 8, pV.y - h - 8 * scale));
+
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+    ctx.beginPath();
+    ctx.roundRect(bx, by, w, h, 8 * scale);
+    ctx.fill();
+    ctx.fillStyle = '#38bdf8';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, bx + padX, by + h / 2);
+  }
+  ctx.restore();
+}
+
 export default function GoniometerInstrument({ onSaved }: Props) {
   const [mode, setMode] = useState<GoniometerMode>('auto');
   const [movementId, setMovementId] = useState<GoniometerMovementId>('knee_flexion');
   const [side, setSide] = useState<BodySide>('right');
   const [facing, setFacing] = useState<CameraFacing>('environment');
+  const [smoothingOn, setSmoothingOn] = useState(true);
 
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [camError, setCamError] = useState<string | null>(null);
   const [poseStatus, setPoseStatus] = useState<string>('Idle');
+  const [confidencePct, setConfidencePct] = useState<number | null>(null);
   const [lowConfidence, setLowConfidence] = useState(false);
 
   const [liveAngle, setLiveAngle] = useState<number | null>(null);
@@ -56,6 +115,7 @@ export default function GoniometerInstrument({ onSaved }: Props) {
   // Manual 3-point & frozen/uploaded image state
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [points, setPoints] = useState<Point2D[]>([]);
+  const [draggingPtIdx, setDraggingPtIdx] = useState<number | null>(null);
   const [manualAngle, setManualAngle] = useState<number | null>(null);
 
   // Quiz state
@@ -69,11 +129,11 @@ export default function GoniometerInstrument({ onSaved }: Props) {
   const photoCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const rafRef = useRef<number | null>(null);
   const lastVideoTimeRef = useRef<number>(-1);
+  const smoothedRef = useRef<number | null>(null);
 
   const spec =
     GONIOMETER_MOVEMENTS.find((m) => m.id === movementId) ?? GONIOMETER_MOVEMENTS[0];
 
-  // Clean up camera on unmount
   useEffect(() => {
     return () => {
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
@@ -84,6 +144,7 @@ export default function GoniometerInstrument({ onSaved }: Props) {
   const startCamera = async (targetFacing = facing) => {
     setCamError(null);
     stopCameraStream(stream);
+    smoothedRef.current = null;
     setPoseStatus('Requesting camera…');
     const res = await requestCameraStream(targetFacing);
     if (res.error || !res.stream) {
@@ -104,6 +165,8 @@ export default function GoniometerInstrument({ onSaved }: Props) {
     stopCameraStream(stream);
     setStream(null);
     setLiveAngle(null);
+    setConfidencePct(null);
+    smoothedRef.current = null;
     setPoseStatus('Idle');
   };
 
@@ -128,7 +191,7 @@ export default function GoniometerInstrument({ onSaved }: Props) {
       try {
         const landmarker = await getVideoPoseLandmarker();
         if (cancelled) return;
-        setPoseStatus('Running');
+        setPoseStatus('Tracking');
 
         const tick = () => {
           if (cancelled) return;
@@ -148,6 +211,9 @@ export default function GoniometerInstrument({ onSaved }: Props) {
                 ctx.clearRect(0, 0, canvas.width, canvas.height);
               }
               const indices = spec.getLandmarkIndices(side);
+              const vis = landmarks ? minLandmarkVisibility(landmarks, indices) : 0;
+              setConfidencePct(landmarks ? Math.round(vis * 100) : 0);
+
               if (landmarks && isPoseConfident(landmarks, indices)) {
                 setLowConfidence(false);
                 const [iA, iV, iC] = indices;
@@ -156,30 +222,29 @@ export default function GoniometerInstrument({ onSaved }: Props) {
                 const pC = { x: landmarks[iC].x * canvas.width, y: landmarks[iC].y * canvas.height };
 
                 const interior = angleBetweenPoints(pA, pV, pC);
-                const rom = computeClinicalRom(movementId, interior);
+                const rawRom = computeClinicalRom(movementId, interior);
+                const rom = smoothingOn
+                  ? smoothAngleEma(smoothedRef.current, rawRom, 0.35)
+                  : rawRom;
+                smoothedRef.current = rom;
+
                 setLiveAngle(rom);
                 setMinAngle((prev) => (prev === null ? rom : Math.min(prev, rom)));
                 setMaxAngle((prev) => (prev === null ? rom : Math.max(prev, rom)));
 
                 if (ctx) {
-                  ctx.strokeStyle = '#38bdf8';
-                  ctx.lineWidth = 4;
-                  ctx.beginPath();
-                  ctx.moveTo(pA.x, pA.y);
-                  ctx.lineTo(pV.x, pV.y);
-                  ctx.lineTo(pC.x, pC.y);
-                  ctx.stroke();
-
+                  drawGoniometerOverlay(ctx, pA, pV, pC, rom, canvas.width / 480);
                   for (const pt of [pA, pV, pC]) {
                     ctx.fillStyle = pt === pV ? '#22d3ee' : '#f8fafc';
                     ctx.beginPath();
-                    ctx.arc(pt.x, pt.y, pt === pV ? 8 : 6, 0, Math.PI * 2);
+                    ctx.arc(pt.x, pt.y, pt === pV ? 9 : 7, 0, Math.PI * 2);
                     ctx.fill();
                   }
                 }
               } else {
                 setLowConfidence(true);
                 setLiveAngle(null);
+                smoothedRef.current = null;
               }
             }
           }
@@ -201,10 +266,9 @@ export default function GoniometerInstrument({ onSaved }: Props) {
       cancelled = true;
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
     };
-  }, [stream, mode, movementId, side, spec]);
+  }, [stream, mode, movementId, side, spec, smoothingOn]);
 
-  // Freeze current video frame into imageUrl for Manual 3-Point or Quiz
-  const freezeFrame = async () => {
+  const freezeFrame = async (switchToManual = false) => {
     const video = videoRef.current;
     if (!video || video.readyState < 2) return;
     const off = document.createElement('canvas');
@@ -213,15 +277,15 @@ export default function GoniometerInstrument({ onSaved }: Props) {
     const ctx = off.getContext('2d');
     if (!ctx) return;
     ctx.drawImage(video, 0, 0, off.width, off.height);
-    const dataUrl = off.toDataURL('image/jpeg', 0.9);
+    const dataUrl = off.toDataURL('image/jpeg', 0.92);
     setImageUrl(dataUrl);
     setPoints([]);
     setManualAngle(null);
     setQuizRevealed(false);
     setQuizActual(null);
     stopCamera();
-
-    if (mode === 'quiz') {
+    if (switchToManual) setMode('manual');
+    if (mode === 'quiz' && !switchToManual) {
       await detectPoseOnImage(off);
     }
   };
@@ -260,7 +324,7 @@ export default function GoniometerInstrument({ onSaved }: Props) {
     stopCamera();
   };
 
-  // Render frozen/uploaded photo + 3-point overlay
+  // Render frozen/uploaded photo + draggable 3-point overlay
   useEffect(() => {
     if (!imageUrl || !photoCanvasRef.current) return;
     const canvas = photoCanvasRef.current;
@@ -274,23 +338,29 @@ export default function GoniometerInstrument({ onSaved }: Props) {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
-      if (points.length >= 2) {
+      const scale = canvas.width / 480;
+      if (points.length === 3) {
+        const romToShow = mode === 'quiz' && !quizRevealed ? null : manualAngle;
+        drawGoniometerOverlay(ctx, points[0], points[1], points[2], romToShow, scale);
+      } else if (points.length === 2) {
         ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = Math.max(3, canvas.width * 0.006);
+        ctx.lineWidth = Math.max(3, 4 * scale);
         ctx.beginPath();
         ctx.moveTo(points[0].x, points[0].y);
         ctx.lineTo(points[1].x, points[1].y);
-        if (points[2]) ctx.lineTo(points[2].x, points[2].y);
         ctx.stroke();
       }
 
       const labels = ['P', 'V', 'D'];
       points.forEach((pt, idx) => {
-        const r = Math.max(8, canvas.width * 0.015);
+        const r = Math.max(10, 12 * scale);
         ctx.fillStyle = idx === 1 ? '#22d3ee' : '#f8fafc';
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
         ctx.fill();
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 2 * scale;
+        ctx.stroke();
         ctx.fillStyle = '#0f172a';
         ctx.font = `bold ${Math.round(r * 1.1)}px sans-serif`;
         ctx.textAlign = 'center';
@@ -304,24 +374,43 @@ export default function GoniometerInstrument({ onSaved }: Props) {
     };
     img.src = imageUrl;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [imageUrl, points, mode]);
+  }, [imageUrl, points, mode, manualAngle, quizRevealed]);
 
-  const handleCanvasTap = (e: React.MouseEvent<HTMLCanvasElement>) => {
+  const canvasCoords = (clientX: number, clientY: number): Point2D | null => {
     const canvas = photoCanvasRef.current;
-    if (!canvas) return;
+    if (!canvas) return null;
     const rect = canvas.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / rect.width) * canvas.width;
-    const y = ((e.clientY - rect.top) / rect.height) * canvas.height;
+    return {
+      x: Math.max(0, Math.min(canvas.width, ((clientX - rect.left) / rect.width) * canvas.width)),
+      y: Math.max(0, Math.min(canvas.height, ((clientY - rect.top) / rect.height) * canvas.height)),
+    };
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const pt = canvasCoords(e.clientX, e.clientY);
+    const canvas = photoCanvasRef.current;
+    if (!pt || !canvas) return;
+
+    // Check if user grabbed an existing point (hit radius ~28px in display space)
+    const hitRadius = (28 / canvas.getBoundingClientRect().width) * canvas.width;
+    const hitIdx = points.findIndex(
+      (p) => Math.hypot(p.x - pt.x, p.y - pt.y) <= hitRadius
+    );
+    if (hitIdx !== -1) {
+      setDraggingPtIdx(hitIdx);
+      e.currentTarget.setPointerCapture(e.pointerId);
+      return;
+    }
 
     setPoints((prev) => {
-      const next = prev.length >= 3 ? [{ x, y }] : [...prev, { x, y }];
+      const next = prev.length >= 3 ? [pt] : [...prev, pt];
       if (next.length === 3) {
-        const interior = angleBetweenPoints(next[0], next[1], next[2]);
-        const rom = computeClinicalRom(movementId, interior);
+        const rom = computeClinicalRom(
+          movementId,
+          angleBetweenPoints(next[0], next[1], next[2])
+        );
         setManualAngle(rom);
-        if (mode === 'quiz') {
-          setQuizActual(rom);
-        }
+        if (mode === 'quiz') setQuizActual(rom);
       } else {
         setManualAngle(null);
       }
@@ -329,21 +418,39 @@ export default function GoniometerInstrument({ onSaved }: Props) {
     });
   };
 
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (draggingPtIdx === null) return;
+    const pt = canvasCoords(e.clientX, e.clientY);
+    if (!pt) return;
+    setPoints((prev) => {
+      const next = prev.map((p, i) => (i === draggingPtIdx ? pt : p));
+      if (next.length === 3) {
+        const rom = computeClinicalRom(
+          movementId,
+          angleBetweenPoints(next[0], next[1], next[2])
+        );
+        setManualAngle(rom);
+        if (mode === 'quiz') setQuizActual(rom);
+      }
+      return next;
+    });
+  };
+
+  const handlePointerUp = () => {
+    setDraggingPtIdx(null);
+  };
+
   const handleSave = (angleToSave: number | null, extra?: Record<string, number | string>) => {
     if (angleToSave === null) return;
-    saveRecord(
-      'goniometer',
-      `${spec.label} (${side}): ${angleToSave}°`,
-      {
-        movement: spec.label,
-        side,
-        mode,
-        angleDeg: angleToSave,
-        minDeg: minAngle,
-        maxDeg: maxAngle,
-        ...extra,
-      }
-    );
+    saveRecord('goniometer', `${spec.label} (${side}): ${angleToSave}°`, {
+      movement: spec.label,
+      side,
+      mode,
+      angleDeg: angleToSave,
+      minDeg: minAngle,
+      maxDeg: maxAngle,
+      ...extra,
+    });
     setSavedMsg(`Saved ${angleToSave}°`);
     setTimeout(() => setSavedMsg(null), 2000);
     onSaved?.();
@@ -385,6 +492,7 @@ export default function GoniometerInstrument({ onSaved }: Props) {
                 setMovementId(e.target.value as GoniometerMovementId);
                 setMinAngle(null);
                 setMaxAngle(null);
+                smoothedRef.current = null;
               }}
             >
               {GONIOMETER_MOVEMENTS.map((m) => (
@@ -450,9 +558,41 @@ export default function GoniometerInstrument({ onSaved }: Props) {
             </div>
             <div className="readout-sub-row">
               <span>Min: {minAngle !== null ? `${minAngle.toFixed(1)}°` : '--'}</span>
-              <span>Status: {poseStatus}</span>
+              <span>
+                {poseStatus}
+                {confidencePct !== null ? ` (${confidencePct}%)` : ''}
+              </span>
               <span>Max: {maxAngle !== null ? `${maxAngle.toFixed(1)}°` : '--'}</span>
             </div>
+          </div>
+
+          <div className="action-row-compact">
+            <button
+              type="button"
+              className={`btn-ghost-sm ${smoothingOn ? 'active' : ''}`}
+              onClick={() => setSmoothingOn((s) => !s)}
+            >
+              Smooth: {smoothingOn ? 'On' : 'Off'}
+            </button>
+            {stream && (
+              <button
+                type="button"
+                className="btn-ghost-sm"
+                onClick={() => freezeFrame(true)}
+              >
+                <Camera size={14} /> Freeze → 3-Pt
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn-ghost-sm"
+              onClick={() => {
+                setMinAngle(null);
+                setMaxAngle(null);
+              }}
+            >
+              <RotateCcw size={14} /> Reset Min/Max
+            </button>
           </div>
 
           <div className="action-grid-2">
@@ -468,25 +608,16 @@ export default function GoniometerInstrument({ onSaved }: Props) {
             <button type="button" className="btn-ghost-lg" onClick={flipCamera}>
               <FlipHorizontal size={18} /> Flip
             </button>
-            <button
-              type="button"
-              className="btn-ghost-lg"
-              onClick={() => {
-                setMinAngle(null);
-                setMaxAngle(null);
-              }}
-            >
-              <RotateCcw size={18} /> Reset Min/Max
-            </button>
-            <button
-              type="button"
-              className="btn-primary-lg"
-              disabled={liveAngle === null}
-              onClick={() => handleSave(liveAngle)}
-            >
-              <Save size={18} /> {savedMsg ?? 'Capture'}
-            </button>
           </div>
+
+          <button
+            type="button"
+            className="btn-primary-lg"
+            disabled={liveAngle === null}
+            onClick={() => handleSave(liveAngle)}
+          >
+            <Save size={18} /> {savedMsg ?? 'Capture Reading'}
+          </button>
         </>
       )}
 
@@ -494,7 +625,7 @@ export default function GoniometerInstrument({ onSaved }: Props) {
         <>
           <div className="action-row-compact">
             {stream ? (
-              <button type="button" className="btn-primary-sm" onClick={freezeFrame}>
+              <button type="button" className="btn-primary-sm" onClick={() => freezeFrame(false)}>
                 <Camera size={15} /> Freeze Frame
               </button>
             ) : (
@@ -532,12 +663,15 @@ export default function GoniometerInstrument({ onSaved }: Props) {
               <canvas
                 ref={photoCanvasRef}
                 className="photo-canvas"
-                onClick={handleCanvasTap}
+                onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
+                onPointerCancel={handlePointerUp}
               />
             </div>
           ) : (
             <div className="empty-box">
-              Open the camera and freeze a frame, or upload a photo, then tap 3 points: Proximal → Vertex → Distal.
+              Open the camera and freeze a frame, or upload a photo, then tap or drag 3 points: Proximal → Vertex → Distal.
             </div>
           )}
 
@@ -546,6 +680,7 @@ export default function GoniometerInstrument({ onSaved }: Props) {
               <div className="readout-main">
                 {manualAngle !== null ? `${manualAngle.toFixed(1)}°` : `${points.length}/3 pts`}
               </div>
+              <div className="hint-strip">Drag any placed point (P, V, D) to fine-tune.</div>
               <button
                 type="button"
                 className="btn-primary-lg"

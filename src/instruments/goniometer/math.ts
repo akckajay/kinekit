@@ -169,3 +169,14 @@ export function computeClinicalRom(
 export function computeQuizError(estimateDeg: number, actualDeg: number): number {
   return Math.round((estimateDeg - actualDeg) * 10) / 10;
 }
+
+export function smoothAngleEma(
+  prev: number | null,
+  next: number,
+  alpha = 0.35
+): number {
+  if (prev === null || !Number.isFinite(prev)) return Math.round(next * 10) / 10;
+  const clampedAlpha = Math.max(0.05, Math.min(1, alpha));
+  return Math.round((prev * (1 - clampedAlpha) + next * clampedAlpha) * 10) / 10;
+}
+
